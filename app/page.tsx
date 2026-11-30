@@ -7,7 +7,7 @@ type Profile = { id: string; full_name: string; role: "admin" | "coach" | "stude
 type Homework = {
   id: string; title: string; description: string; due_at: string | null; created_at: string;
   creator?: { full_name: string } | null; assignment_students?: { student_id: string }[];
-  submissions?: { id: string; student_id: string; answer_text: string; feedback: string | null; score: number | null; submitted_at: string }[];
+  submissions?: { id: string; student_id: string; answer_text: string; feedback: string | null; score: number | null; submitted_at: string; reviewed_at: string | null }[];
 };
 type Student = { id: string; full_name: string };
 
