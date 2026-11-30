@@ -1,13 +1,11 @@
+import "./globals.css";
+
 export const metadata = {
-  title: "Chess Homework Portal",
-  description: "Simple chess homework portal for kids",
+  title: "Chessmate | Homework Portal",
+  description: "Chess homework and student progress portal for Brilliance Chess Academy",
 };
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>{children}</body>
