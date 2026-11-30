@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
 import PositionBoard from "../components/PositionBoard";
 
-type Profile = { id: string; full_name: string; role: "admin" | "coach" | "student" | "parent" };
+type Profile = { id: string; full_name: string; role: "admin" | "coach" | "student" | "parent"; coach_id?: string | null; parent_id?: string | null };
 type Homework = {
   id: string; title: string; description: string; due_at: string | null; position_fen: string | null; created_at: string;
   creator?: { full_name: string } | null; assignment_students?: { student_id: string }[];
@@ -36,6 +36,7 @@ export default function Home() {
   const [fullName, setFullName] = useState("");
   const [tasks, setTasks] = useState<Homework[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
+  const [roster, setRoster] = useState<Profile[]>([]);
   const [filter, setFilter] = useState("All");
   const [query, setQuery] = useState("");
   const [showCreate, setShowCreate] = useState(false);
@@ -56,6 +57,11 @@ export default function Home() {
     const { data: p, error: profileError } = await supabase.from("profiles").select("id,full_name,role").eq("id", userId).single();
     if (profileError) { notify("Could not load your profile. Please refresh or contact the academy admin."); return; }
     setProfile(p as Profile);
+    if (p.role === "admin") {
+      const { data: people, error: peopleError } = await supabase.from("profiles").select("id,full_name,role,coach_id,parent_id").order("full_name");
+      if (peopleError) notify(peopleError.message);
+      setRoster((people || []) as Profile[]);
+    }
     const { data: a, error: assignmentsError } = await supabase.from("assignments")
       .select("id,title,description,due_at,position_fen,created_at,assignment_students(student_id),submissions(id,student_id,answer_text,feedback,score,submitted_at,reviewed_at)")
       .order("created_at", { ascending: false });
@@ -76,7 +82,7 @@ export default function Home() {
     const { data: listener } = supabase.auth.onAuthStateChange((_event, next) => {
       setSession(next);
       if (next?.user) loadData(next.user.id);
-      else { setProfile(null); setTasks([]); setStudents([]); }
+      else { setProfile(null); setTasks([]); setStudents([]); setRoster([]); }
     });
     return () => listener.subscription.unsubscribe();
   }, [loadData]);
@@ -91,6 +97,16 @@ export default function Home() {
     const status = mine ? "Submitted" : "Pending";
     return (filter === "All" || (isManager ? true : filter === status)) && (t.title + " " + t.description).toLowerCase().includes(query.toLowerCase());
   });
+
+  async function updateRosterPerson(person: Profile, patch: Partial<Profile>) {
+    if (!supabase || profile?.role !== "admin") return;
+    const { error } = await supabase.from("profiles").update(patch).eq("id", person.id);
+    if (error) notify(error.message);
+    else {
+      notify("Roster record updated.");
+      await loadData(session.user.id);
+    }
+  }
 
   async function authenticate(e: FormEvent) {
     e.preventDefault(); if (!supabase) return; setBusy(true);
@@ -190,6 +206,19 @@ export default function Home() {
           </tbody></table></div>
           <div className="table-footer"><span>Showing <strong>{visible.length}</strong> assignments</span><span className="demo-note">LIVE DATABASE · ROLE-BASED ACCESS</span></div>
         </section>
+        {profile.role === "admin" && <section className="task-section roster-section">
+          <div className="section-heading"><div><div className="eyebrow">ACADEMY MANAGEMENT</div><h2>Coach & student roster</h2><p>Manage registered accounts, roles and coach/parent relationships.</p></div><span className="status-pill reviewed">{roster.length} accounts</span></div>
+          <div className="table-wrap"><table><thead><tr><th>NAME</th><th>ROLE</th><th>ASSIGNED COACH</th><th>LINKED PARENT</th></tr></thead><tbody>
+            {roster.map(person => <tr key={person.id}>
+              <td><div className="assignment-cell"><span className="student-avatar">{(person.full_name || "U").slice(0,1).toUpperCase()}</span><span><strong>{person.full_name || "Unnamed account"}</strong><small>{person.id.slice(0,8)}…</small></span></div></td>
+              <td><select className="roster-select" value={person.role} onChange={e => updateRosterPerson(person,{role:e.target.value as Profile["role"]})}><option value="admin">Admin</option><option value="coach">Coach</option><option value="student">Student</option><option value="parent">Parent</option></select></td>
+              <td><select className="roster-select" value={person.coach_id || ""} onChange={e => updateRosterPerson(person,{coach_id:e.target.value || null})}><option value="">Not assigned</option>{roster.filter(p=>p.role==="coach").map(p=><option key={p.id} value={p.id}>{p.full_name}</option>)}</select></td>
+              <td><select className="roster-select" value={person.parent_id || ""} onChange={e => updateRosterPerson(person,{parent_id:e.target.value || null})}><option value="">Not linked</option>{roster.filter(p=>p.role==="parent").map(p=><option key={p.id} value={p.id}>{p.full_name}</option>)}</select></td>
+            </tr>)}
+            {roster.length===0 && <tr><td colSpan={4} className="empty-state">No registered accounts found yet.</td></tr>}
+          </tbody></table></div>
+          <div className="table-footer"><span>Accounts are created through the sign-up screen.</span><span>Role changes save immediately.</span></div>
+        </section>}
         <footer className="footer"><span>© 2026 Chessmate · Brilliance Chess Academy</span><span>LEARN · PRACTISE · IMPROVE</span></footer>
       </div>
     </section>
