@@ -17,9 +17,7 @@
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "zod": "3.23.8",
-    "@supabase/supabase-js": "^2.49.1",
-    "chess.js": "1.4.0",
-    "@mirasen/react-chessboard": "2.0.2"
+    "@supabase/supabase-js": "^2.49.1"
   },
   "devDependencies": {
     "autoprefixer": "10.4.20",
