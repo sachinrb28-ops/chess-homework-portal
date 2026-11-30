@@ -9,7 +9,7 @@ type Student = { id: string; full_name: string; coach_id?: string | null; parent
 type Submission = { id: string; student_id: string; answer_text: string; attachment_url?: string | null; feedback: string | null; score: number | null; submitted_at: string; reviewed_at: string | null };
 type Homework = {
   id: string; title: string; description: string; due_at: string | null; position_fen: string | null; created_at: string;
-  assignment_students?: { student_id: string; student?: Student | null }[];
+  assignment_students?: { student_id: string; student?: Student | Student[] | null }[];
   submissions?: Submission[];
 };
 
@@ -94,7 +94,7 @@ export default function Home() {
 
   const isManager = profile?.role === "admin" || profile?.role === "coach";
   const taskRows = useMemo(() => tasks.flatMap(task => (task.assignment_students || []).filter(link => {
-    const learner = link.student;
+    const learner = Array.isArray(link.student) ? link.student[0] : link.student;
     if (profile?.role === "student") return link.student_id === session?.user?.id;
     if (profile?.role === "parent") return learner?.parent_id === session?.user?.id;
     if (profile?.role === "coach") return learner?.coach_id === session?.user?.id;
@@ -102,7 +102,7 @@ export default function Home() {
   }).map(link => ({
     task,
     studentId: link.student_id,
-    studentName: link.student?.full_name || "Student",
+    studentName: (Array.isArray(link.student) ? link.student[0]?.full_name : link.student?.full_name) || "Student",
     submission: (task.submissions || []).find(item => item.student_id === link.student_id)
   }))), [tasks, profile, session]);
   const counts = useMemo(() => {
