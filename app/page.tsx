@@ -156,6 +156,7 @@ export default function Home() {
     if (!(answer[task.id] || "").trim() && !selectedFile) { notify("Add an answer or attach a file before submitting."); return; }
     setBusy(true);
     let attachmentPath: string | null = null;
+    const previousAttachment = task.submissions?.find(item => item.student_id === session.user.id)?.attachment_url || null;
     if (selectedFile) {
       const safeName = selectedFile.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-100);
       attachmentPath = `${session.user.id}/${task.id}/${Date.now()}-${safeName}`;
@@ -163,12 +164,13 @@ export default function Home() {
       if (uploadError) { notify(uploadError.message); setBusy(false); return; }
     }
     const { error } = await supabase.from("submissions").upsert({
-      assignment_id: task.id, student_id: session.user.id, answer_text: answer[task.id] || "", attachment_url: attachmentPath
+      assignment_id: task.id, student_id: session.user.id, answer_text: answer[task.id] || "", attachment_url: attachmentPath || previousAttachment
     }, { onConflict: "assignment_id,student_id" });
     if (error) {
       if (attachmentPath) await supabase.storage.from("homework-submissions").remove([attachmentPath]);
       notify(error.message);
     } else {
+      if (attachmentPath && previousAttachment && previousAttachment !== attachmentPath) await supabase.storage.from("homework-submissions").remove([previousAttachment]);
       notify("Your homework has been submitted.");
       setFiles(v => ({...v,[task.id]:null}));
       setAnswer(v => ({...v,[task.id]:""}));
