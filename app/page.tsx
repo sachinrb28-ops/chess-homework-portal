@@ -13,7 +13,18 @@ type Homework = {
 type Student = { id: string; full_name: string };
 
 function isValidFen(fen: string) {
-  const parts = fen.trim().split(/\\s+/);\n  if (parts.length !== 6 || !["w", "b"].includes(parts[1]) || !/^(-|K?Q?k?q?)$/.test(parts[2]) || !/^(-|[a-h][36])$/.test(parts[3]) || !/^\\d+$/.test(parts[4]) || !/^[1-9]\\d*$/.test(parts[5])) return false;\n  const ranks = parts[0].split("/");\n  return ranks.length === 8 && ranks.every(rank => { let count = 0; for (const c of rank) { if (/^[1-8]$/.test(c)) count += Number(c); else if (/^[prnbqkPRNBQK]$/.test(c)) count++; else return false; } return count === 8; });
+  const parts = fen.trim().split(/\s+/);
+  if (parts.length !== 6 || !["w", "b"].includes(parts[1]) || !/^(-|K?Q?k?q?)$/.test(parts[2]) || !/^(-|[a-h][36])$/.test(parts[3]) || !/^\d+$/.test(parts[4]) || !/^[1-9]\d*$/.test(parts[5])) return false;
+  const ranks = parts[0].split("/");
+  return ranks.length === 8 && ranks.every(rank => {
+    let count = 0;
+    for (const c of rank) {
+      if (/^[1-8]$/.test(c)) count += Number(c);
+      else if (/^[prnbqkPRNBQK]$/.test(c)) count++;
+      else return false;
+    }
+    return count === 8;
+  });
 }
 
 export default function Home() {
