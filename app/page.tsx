@@ -115,7 +115,7 @@ export default function Home() {
       : await supabase.auth.signInWithPassword({ email, password });
     setBusy(false);
     if (result.error) notify(result.error.message);
-    else if (authMode === "signup" && !result.data.session) notify("Account created. Check your email to confirm, then sign in.");
+    else if (authMode === "signup" && !result.data.session) notify("Account created. You can sign in now.");
     else notify(authMode === "signup" ? "Account created." : "Welcome back.");
   }
 
