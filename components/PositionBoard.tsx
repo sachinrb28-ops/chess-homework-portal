@@ -6,7 +6,7 @@ const symbols: Record<string, string> = {
 };
 
 export default function PositionBoard({ fen }: { fen: string }) {
-  const ranks = fen.trim().split(/\\s+/)[0].split("/");
+  const ranks = fen.trim().split(/\s+/)[0].split("/");
   const squares: { key: string; piece: string; light: boolean }[] = [];
   ranks.forEach((rank, row) => {
     let file = 0;
