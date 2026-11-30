@@ -10,7 +10,7 @@ https://chess-homework-portal.vercel.app
 - Roles: admin, coach, student and parent
 - Admin roster management: role assignment, coach assignment and parent linking
 - Coach dashboard limited to students assigned to that coach
-- Homework creation with instructions, due date and optional FEN chess position
+- Homework creation for one or multiple students with instructions, due date and optional FEN chess position
 - Student text answers and private PDF/image attachments (10 MB maximum)
 - Coach/admin submission review with written feedback and a score from 0–100
 - Parent view of linked students' homework and feedback
