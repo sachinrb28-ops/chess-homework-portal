@@ -1,124 +1,181 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { supabase } from "../lib/supabase";
 
-type Task = { id: number; title: string; topic: string; student: string; coach: string; due: string; status: "Pending" | "Submitted" | "Reviewed"; difficulty: "Beginner" | "Intermediate" | "Advanced"; score?: number };
-
-const initialTasks: Task[] = [
-  { id: 1, title: "Checkmate in 2 moves", topic: "Tactics · Mate patterns", student: "Aarav Sharma", coach: "Coach Anirudh", due: "Today", status: "Pending", difficulty: "Beginner" },
-  { id: 2, title: "Italian Game: opening principles", topic: "Opening · Italian Game", student: "Mira Patel", coach: "Coach Isha", due: "Today", status: "Submitted", difficulty: "Intermediate" },
-  { id: 3, title: "Find the best move", topic: "Calculation · Candidate moves", student: "Vihaan Rao", coach: "Coach Arun", due: "Tomorrow", status: "Pending", difficulty: "Intermediate" },
-  { id: 4, title: "Rook endgame basics", topic: "Endgame · Opposition", student: "Anaya Nair", coach: "Coach Manoj", due: "Tomorrow", status: "Reviewed", difficulty: "Advanced", score: 9 },
-  { id: 5, title: "Knight fork challenge", topic: "Tactics · Forks", student: "Kabir Mehta", coach: "Coach Harish", due: "Dec 04", status: "Pending", difficulty: "Beginner" },
-];
-
-const initials = (name: string) => name.split(" ").map((part) => part[0]).slice(0, 2).join("").toUpperCase();
+type Profile = { id: string; full_name: string; role: "admin" | "coach" | "student" | "parent" };
+type Homework = {
+  id: string; title: string; description: string; due_at: string | null; created_at: string;
+  creator?: { full_name: string } | null; assignment_students?: { student_id: string }[];
+  submissions?: { id: string; student_id: string; answer_text: string; feedback: string | null; score: number | null; submitted_at: string }[];
+};
+type Student = { id: string; full_name: string };
 
 export default function Home() {
-  const [tasks, setTasks] = useState(initialTasks);
+  const [session, setSession] = useState<any>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [tasks, setTasks] = useState<Homework[]>([]);
+  const [students, setStudents] = useState<Student[]>([]);
   const [filter, setFilter] = useState("All");
   const [query, setQuery] = useState("");
-  const [activeNav, setActiveNav] = useState("Overview");
-  const [showModal, setShowModal] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
   const [title, setTitle] = useState("");
-  const [student, setStudent] = useState("");
-  const [due, setDue] = useState("Tomorrow");
+  const [description, setDescription] = useState("");
+  const [due, setDue] = useState("");
+  const [studentId, setStudentId] = useState("");
+  const [answer, setAnswer] = useState<Record<string, string>>({});
+  const [feedback, setFeedback] = useState<Record<string, string>>({});
+  const [scores, setScores] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const visibleTasks = useMemo(() => tasks.filter((task) => {
-    const matchesFilter = filter === "All" || task.status === filter;
-    const matchesQuery = [task.title, task.student, task.coach, task.topic].join(" ").toLowerCase().includes(query.toLowerCase());
-    const matchesNav = activeNav !== "Students" || task.student.toLowerCase().includes(query.toLowerCase());
-    return matchesFilter && matchesQuery && matchesNav;
-  }), [tasks, filter, query, activeNav]);
+  const notify = (message: string) => { setNotice(message); window.setTimeout(() => setNotice(""), 3500); };
+  const loadData = useCallback(async (userId: string) => {
+    if (!supabase) return;
+    const { data: p, error: profileError } = await supabase.from("profiles").select("id,full_name,role").eq("id", userId).single();
+    if (profileError) { notify("Could not load your profile. Please refresh or contact the academy admin."); return; }
+    setProfile(p as Profile);
+    const { data: a, error: assignmentsError } = await supabase.from("assignments")
+      .select("id,title,description,due_at,created_at,assignment_students(student_id),submissions(id,student_id,answer_text,feedback,score,submitted_at)")
+      .order("created_at", { ascending: false });
+    if (assignmentsError) notify(assignmentsError.message);
+    setTasks((a || []) as Homework[]);
+    if (p.role === "coach" || p.role === "admin") {
+      const { data: roster } = await supabase.from("profiles").select("id,full_name").eq("role", "student").order("full_name");
+      setStudents((roster || []) as Student[]);
+    }
+  }, []);
 
-  const pending = tasks.filter((task) => task.status === "Pending").length;
-  const submitted = tasks.filter((task) => task.status === "Submitted").length;
-  const reviewed = tasks.filter((task) => task.status === "Reviewed").length;
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session);
+      if (data.session?.user) loadData(data.session.user.id);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, next) => {
+      setSession(next);
+      if (next?.user) loadData(next.user.id);
+      else { setProfile(null); setTasks([]); setStudents([]); }
+    });
+    return () => listener.subscription.unsubscribe();
+  }, [loadData]);
 
-  function updateStatus(id: number, status: Task["status"]) {
-    setTasks((current) => current.map((task) => task.id === id ? { ...task, status, score: status === "Reviewed" ? 10 : task.score } : task));
-    setNotice(status === "Reviewed" ? "Homework reviewed successfully." : "Homework marked as submitted.");
-    window.setTimeout(() => setNotice(""), 2600);
+  const isManager = profile?.role === "admin" || profile?.role === "coach";
+  const counts = useMemo(() => {
+    const submitted = tasks.filter(t => (t.submissions || []).length > 0).length;
+    return { total: tasks.length, submitted, pending: tasks.length - submitted };
+  }, [tasks]);
+  const visible = tasks.filter(t => {
+    const status = (t.submissions || []).length ? "Submitted" : "Pending";
+    return (filter === "All" || filter === status) && (t.title + " " + t.description).toLowerCase().includes(query.toLowerCase());
+  });
+
+  async function authenticate(e: FormEvent) {
+    e.preventDefault(); if (!supabase) return; setBusy(true);
+    const result = authMode === "signup"
+      ? await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName } } })
+      : await supabase.auth.signInWithPassword({ email, password });
+    setBusy(false);
+    if (result.error) notify(result.error.message);
+    else if (authMode === "signup" && !result.data.session) notify("Account created. Check your email to confirm, then sign in.");
+    else notify(authMode === "signup" ? "Account created." : "Welcome back.");
   }
 
-  function addTask(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!title.trim() || !student.trim()) return;
-    setTasks((current) => [{ id: Math.max(0, ...current.map((task) => task.id)) + 1, title: title.trim(), topic: "New assignment · Chess practice", student: student.trim(), coach: "You", due, status: "Pending", difficulty: "Intermediate" }, ...current]);
-    setTitle("");
-    setStudent("");
-    setDue("Tomorrow");
-    setShowModal(false);
-    setFilter("All");
-    setActiveNav("Assignments");
-    setNotice("New homework added to this demo dashboard.");
-    window.setTimeout(() => setNotice(""), 3000);
+  async function createHomework(e: FormEvent) {
+    e.preventDefault(); if (!supabase || !session?.user || !studentId) return;
+    setBusy(true);
+    const { data: item, error } = await supabase.from("assignments").insert({
+      title, description, due_at: due ? new Date(due).toISOString() : null, created_by: session.user.id
+    }).select("id").single();
+    if (!error && item) {
+      const link = await supabase.from("assignment_students").insert({ assignment_id: item.id, student_id: studentId });
+      if (link.error) notify(link.error.message);
+      else { notify("Homework assigned."); setShowCreate(false); setTitle(""); setDescription(""); setDue(""); setStudentId(""); await loadData(session.user.id); }
+    } else notify(error?.message || "Could not create homework.");
+    setBusy(false);
   }
 
-  return (
-    <main className="app-shell">
-      <aside className="sidebar">
-        <a className="brand" href="#" onClick={() => setActiveNav("Overview")}>
-          <span className="brand-mark">♞</span>
-          <span><strong>chess<span className="brand-accent">mate</span></strong><small>HOMEWORK PORTAL</small></span>
-        </a>
-        <div className="workspace-label">WORKSPACE</div>
-        <nav className="nav-list">
-          {[
-            ["Overview", "▦"], ["Assignments", "♟"], ["Students", "♙"], ["Progress", "↗"],
-          ].map(([label, icon]) => (
-            <button key={label} className={activeNav === label ? "nav-item active" : "nav-item"} onClick={() => { setActiveNav(label); setFilter("All"); }}>
-              <span className="nav-icon">{icon}</span>{label}
-              {label === "Assignments" && <span className="nav-count">{tasks.length}</span>}
-            </button>
-          ))}
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="help-card"><div className="help-icon">✦</div><strong>Need a hand?</strong><p>Make every move count. Reach out to your academy admin.</p><button onClick={() => setNotice("Please contact your academy administrator for support.")}>Get support <span>↗</span></button></div>
-          <div className="profile-row"><div className="profile-avatar">SB</div><div className="profile-copy"><strong>Academy Admin</strong><small>Brilliance Chess Academy</small></div><span className="profile-more">•••</span></div>
-        </div>
-      </aside>
+  async function submitHomework(task: Homework) {
+    if (!supabase || !session?.user) return;
+    const { error } = await supabase.from("submissions").upsert({
+      assignment_id: task.id, student_id: session.user.id, answer_text: answer[task.id] || ""
+    }, { onConflict: "assignment_id,student_id" });
+    if (error) notify(error.message);
+    else { notify("Your homework has been submitted."); await loadData(session.user.id); }
+  }
 
-      <section className="main-panel">
-        <header className="topbar">
-          <div className="breadcrumb">Workspace <span>/</span> <strong>{activeNav}</strong></div>
-          <div className="topbar-actions"><span className="today-label">TUESDAY, DECEMBER 1</span><button className="icon-button" aria-label="Notifications" onClick={() => setNotice("You're all caught up!")}>♧<i /></button><div className="top-avatar">SB</div></div>
-        </header>
+  async function reviewSubmission(task: Homework, submission: NonNullable<Homework["submissions"]>[number]) {
+    if (!supabase || !session?.user) return;
+    const raw = scores[submission.id];
+    const score = raw === undefined || raw === "" ? null : Number(raw);
+    if (score !== null && (!Number.isFinite(score) || score < 0 || score > 100)) { notify("Score must be between 0 and 100."); return; }
+    const { error } = await supabase.from("submissions").update({
+      feedback: feedback[submission.id] || "", score, reviewed_by: session.user.id, reviewed_at: new Date().toISOString()
+    }).eq("id", submission.id);
+    if (error) notify(error.message);
+    else { notify("Feedback saved."); await loadData(session.user.id); }
+  }
 
-        <div className="content-wrap">
-          <section className="welcome-row">
-            <div><div className="eyebrow"><span className="eyebrow-line" /> YOUR ACADEMY AT A GLANCE</div><h1>{activeNav === "Overview" ? "Good morning, Coach!" : activeNav}</h1><p className="subheading">{activeNav === "Overview" ? "Here's what's happening with your chess homework today." : "Manage learning, assignments and student progress in one place."}</p></div>
-            <button className="primary-button" onClick={() => setShowModal(true)}><span>＋</span> Create homework</button>
-          </section>
+  if (!supabase) return <main className="auth-screen"><section className="auth-card"><h1>Chessmate</h1><p>Supabase environment variables are not configured.</p></section></main>;
 
-          <section className="stats-grid">
-            <article className="stat-card"><div className="stat-top"><span className="stat-icon purple">♟</span><span className="stat-trend">THIS WEEK ↗</span></div><div className="stat-value">{tasks.length.toString().padStart(2, "0")}</div><div className="stat-label">Total assignments</div><div className="stat-foot">Across all active students</div></article>
-            <article className="stat-card"><div className="stat-top"><span className="stat-icon amber">◷</span><span className="stat-chip amber-chip">Needs attention</span></div><div className="stat-value">{pending.toString().padStart(2, "0")}</div><div className="stat-label">Pending homework</div><div className="stat-foot">Waiting for student submissions</div></article>
-            <article className="stat-card"><div className="stat-top"><span className="stat-icon blue">↥</span><span className="stat-chip blue-chip">In review</span></div><div className="stat-value">{submitted.toString().padStart(2, "0")}</div><div className="stat-label">Submitted for review</div><div className="stat-foot">Ready for coach feedback</div></article>
-            <article className="stat-card"><div className="stat-top"><span className="stat-icon green">✓</span><span className="stat-chip green-chip">Completed</span></div><div className="stat-value">{reviewed.toString().padStart(2, "0")}</div><div className="stat-label">Reviewed homework</div><div className="stat-foot">Feedback shared with students</div></article>
-          </section>
+  if (!session) return <main className="auth-screen"><section className="auth-card">
+    <div className="auth-brand">♞ <span>chess<span>mate</span></span></div>
+    <div className="eyebrow">BRILLIANCE CHESS ACADEMY</div>
+    <h1>{authMode === "login" ? "Welcome back" : "Create your account"}</h1>
+    <p>Sign in to manage chess homework and student progress.</p>
+    <form onSubmit={authenticate}>
+      {authMode === "signup" && <label>Full name<input required value={fullName} onChange={e => setFullName(e.target.value)} placeholder="Your full name" /></label>}
+      <label>Email address<input type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label>
+      <label>Password<input type="password" minLength={8} required value={password} onChange={e => setPassword(e.target.value)} placeholder="At least 8 characters" /></label>
+      <button className="primary-button auth-submit" disabled={busy}>{busy ? "Please wait..." : authMode === "login" ? "Sign in" : "Create account"}</button>
+    </form>
+    <button className="auth-switch" onClick={() => setAuthMode(authMode === "login" ? "signup" : "login")}>{authMode === "login" ? "New to Chessmate? Create an account" : "Already have an account? Sign in"}</button>
+    {notice && <div className="auth-notice">{notice}</div>}
+  </section></main>;
 
-          <section className="task-section">
-            <div className="section-heading"><div><div className="eyebrow">KEEP THE MOMENTUM</div><h2>{activeNav === "Students" ? "Student activity" : "Homework overview"}</h2><p>Track assignments and keep every student moving forward.</p></div><button className="text-button" onClick={() => { setActiveNav("Assignments"); setFilter("All"); }}>View all assignments <span>→</span></button></div>
-            <div className="task-toolbar"><div className="filter-tabs">{["All", "Pending", "Submitted", "Reviewed"].map((item) => <button key={item} onClick={() => setFilter(item)} className={filter === item ? "filter-tab selected" : "filter-tab"}>{item}<span>{item === "All" ? tasks.length : tasks.filter((task) => task.status === item).length}</span></button>)}</div><label className="search-box"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search homework or student..." /></label></div>
-            <div className="table-wrap"><table><thead><tr><th>ASSIGNMENT</th><th>STUDENT</th><th>COACH</th><th>DUE DATE</th><th>STATUS</th><th /></tr></thead><tbody>
-              {visibleTasks.map((task) => <tr key={task.id}><td><div className="assignment-cell"><span className="assignment-symbol">♞</span><span><strong>{task.title}</strong><small>{task.topic}</small></span></div></td><td><div className="student-cell"><span className="student-avatar">{initials(task.student)}</span>{task.student}</div></td><td className="coach-name">{task.coach}</td><td className="due-date">{task.due}</td><td><span className={"status-pill " + task.status.toLowerCase()}><i />{task.status}</span></td><td><button className="row-action" aria-label={"Actions for " + task.title} onClick={() => updateStatus(task.id, task.status === "Pending" ? "Submitted" : task.status === "Submitted" ? "Reviewed" : "Pending")}>•••</button></td></tr>)}
-              {visibleTasks.length === 0 && <tr><td colSpan={6} className="empty-state">No assignments match this view. Try another filter or create homework.</td></tr>}
-            </tbody></table></div>
-            <div className="table-footer"><span>Showing <strong>{visibleTasks.length}</strong> of <strong>{tasks.length}</strong> assignments</span><span className="demo-note">DEMO PREVIEW · SAMPLE DATA</span></div>
-          </section>
+  if (!profile) return <main className="auth-screen"><section className="auth-card"><h1>Setting up your profile…</h1><p>If this takes longer than a few seconds, refresh the page.</p>{notice}</section></main>;
 
-          <section className="bottom-grid">
-            <article className="insight-card"><div className="insight-icon">✦</div><div><div className="eyebrow">COACH'S CORNER</div><h3>Small steps. Strong players.</h3><p>Consistent practice builds confidence. Keep assignments focused, clear and fun.</p></div><span className="insight-chess">♞</span></article>
-            <article className="quick-card"><div><div className="eyebrow">QUICK ACTION</div><h3>Ready for the next lesson?</h3><p>Create a fresh task for your students.</p></div><button onClick={() => setShowModal(true)}>＋ New homework</button></article>
-          </section>
-          <footer className="footer"><span>© 2026 Chessmate · Brilliance Chess Academy</span><span>LEARN · PRACTISE · IMPROVE</span></footer>
-        </div>
-      </section>
-
-      {notice && <div className="toast">✓ &nbsp;{notice}</div>}
-      {showModal && <div className="modal-backdrop" onClick={() => setShowModal(false)}><section className="modal" onClick={(event) => event.stopPropagation()}><button className="modal-close" onClick={() => setShowModal(false)}>×</button><div className="eyebrow">NEW ASSIGNMENT</div><h2>Create homework</h2><p>Set a practice task for one of your students.</p><form onSubmit={addTask}><label>Homework title<input required value={title} onChange={(event) => setTitle(event.target.value)} placeholder="e.g. Rook and pawn endgames" /></label><label>Student name<input required value={student} onChange={(event) => setStudent(event.target.value)} placeholder="Enter student name" /></label><label>Due date<select value={due} onChange={(event) => setDue(event.target.value)}><option>Today</option><option>Tomorrow</option><option>Dec 04</option><option>Next week</option></select></label><div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowModal(false)}>Cancel</button><button type="submit" className="primary-button">Create homework</button></div></form><small className="modal-disclaimer">This is a front-end preview. Assignments are not saved to a database yet.</small></section></div>}
-    </main>
-  );
+  return <main className="app-shell">
+    <aside className="sidebar">
+      <a className="brand" href="#"><span className="brand-mark">♞</span><span><strong>chess<span className="brand-accent">mate</span></strong><small>HOMEWORK PORTAL</small></span></a>
+      <div className="workspace-label">WORKSPACE</div>
+      <nav className="nav-list"><button className="nav-item active">▦ &nbsp; Overview</button><button className="nav-item">♟ &nbsp; Assignments <span className="nav-count">{tasks.length}</span></button><button className="nav-item">♙ &nbsp; Students</button></nav>
+      <div className="sidebar-bottom"><div className="help-card"><div className="help-icon">✦</div><strong>Brilliance Chess Academy</strong><p>Learn · Practise · Improve</p></div>
+        <div className="profile-row"><div className="profile-avatar">{profile.full_name.slice(0,2).toUpperCase() || "CH"}</div><div className="profile-copy"><strong>{profile.full_name || session.user.email}</strong><small>{profile.role.toUpperCase()}</small></div><button className="signout" onClick={() => supabase.auth.signOut()}>Log out</button></div></div>
+    </aside>
+    <section className="main-panel">
+      <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <strong>Overview</strong></div><div className="topbar-actions"><span className="today-label">BRILLIANCE CHESS ACADEMY</span><div className="top-avatar">{profile.full_name.slice(0,2).toUpperCase()}</div></div></header>
+      <div className="content-wrap">
+        <section className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-line" /> YOUR ACADEMY AT A GLANCE</div><h1>Hello, {profile.full_name.split(" ")[0] || "there"}!</h1><p className="subheading">{isManager ? "Create assignments and review your students' work." : "Here is your chess homework and feedback from your coach."}</p></div>
+          {isManager && <button className="primary-button" onClick={() => setShowCreate(true)}>＋ Create homework</button>}</section>
+        <section className="stats-grid">
+          <article className="stat-card"><div className="stat-top"><span className="stat-icon purple">♟</span></div><div className="stat-value">{counts.total}</div><div className="stat-label">Total assignments</div><div className="stat-foot">Assigned to your account or students</div></article>
+          <article className="stat-card"><div className="stat-top"><span className="stat-icon amber">◷</span></div><div className="stat-value">{counts.pending}</div><div className="stat-label">Awaiting submission</div><div className="stat-foot">Homework still in progress</div></article>
+          <article className="stat-card"><div className="stat-top"><span className="stat-icon blue">↥</span></div><div className="stat-value">{counts.submitted}</div><div className="stat-label">Submitted</div><div className="stat-foot">Ready for coach review</div></article>
+          <article className="stat-card"><div className="stat-top"><span className="stat-icon green">✓</span></div><div className="stat-value">{tasks.reduce((n,t) => n + (t.submissions || []).filter(s => s.reviewed_at).length,0)}</div><div className="stat-label">Reviewed submissions</div><div className="stat-foot">Feedback recorded</div></article>
+        </section>
+        <section className="task-section"><div className="section-heading"><div><div className="eyebrow">KEEP THE MOMENTUM</div><h2>Homework overview</h2><p>Real assignments stored securely in your academy portal.</p></div></div>
+          <div className="task-toolbar"><div className="filter-tabs">{["All","Pending","Submitted"].map(f => <button key={f} onClick={() => setFilter(f)} className={filter === f ? "filter-tab selected" : "filter-tab"}>{f}</button>)}</div><label className="search-box">⌕ <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search homework..." /></label></div>
+          <div className="table-wrap"><table><thead><tr><th>ASSIGNMENT</th><th>DUE DATE</th><th>STATUS</th><th>WORK / FEEDBACK</th></tr></thead><tbody>
+            {visible.map(task => { const submission = (task.submissions || []).find(s => s.student_id === session.user.id) || (task.submissions || [])[0]; const submitted = !!submission; return <tr key={task.id}><td><div className="assignment-cell"><span className="assignment-symbol">♞</span><span><strong>{task.title}</strong><small>{task.description || "Chess practice"}</small></span></div></td><td className="due-date">{task.due_at ? new Date(task.due_at).toLocaleDateString() : "No due date"}</td><td><span className={"status-pill " + (submission?.reviewed_at ? "reviewed" : submitted ? "submitted" : "pending")}><i />{submission?.reviewed_at ? "Reviewed" : submitted ? "Submitted" : "Pending"}</span></td>
+              <td>{!isManager && !submitted && <div className="inline-submit"><input value={answer[task.id] || ""} onChange={e => setAnswer(v => ({...v,[task.id]:e.target.value}))} placeholder="Your answer / notes" /><button onClick={() => submitHomework(task)}>Submit</button></div>}
+                {submission && <div className="feedback-cell"><span>{submission.answer_text || "Submitted"}</span>{submission.feedback && <small>Coach: {submission.feedback} {submission.score !== null ? " · Score: "+submission.score+"/100" : ""}</small>}</div>}
+                {isManager && !submission && <span className="muted-cell">Awaiting student</span>}
+                {isManager && submission && !submission.reviewed_at && <div className="review-inline"><input value={feedback[submission.id] || ""} onChange={e => setFeedback(v => ({...v,[submission.id]:e.target.value}))} placeholder="Feedback" /><input className="score-input" type="number" min="0" max="100" value={scores[submission.id] || ""} onChange={e => setScores(v => ({...v,[submission.id]:e.target.value}))} placeholder="/100" /><button onClick={() => reviewSubmission(task,submission)}>Review</button></div>}
+                {isManager && submission?.reviewed_at && <span className="muted-cell">Reviewed · {submission.score ?? "No score"}/100</span>}
+              </td></tr>; })}
+            {visible.length === 0 && <tr><td colSpan={4} className="empty-state">No homework here yet. {isManager ? "Create an assignment to get started." : "Your coach will add assignments here."}</td></tr>}
+          </tbody></table></div>
+          <div className="table-footer"><span>Showing <strong>{visible.length}</strong> assignments</span><span className="demo-note">LIVE DATABASE · ROLE-BASED ACCESS</span></div>
+        </section>
+        <footer className="footer"><span>© 2026 Chessmate · Brilliance Chess Academy</span><span>LEARN · PRACTISE · IMPROVE</span></footer>
+      </div>
+    </section>
+    {notice && <div className="toast">✓ &nbsp;{notice}</div>}
+    {showCreate && <div className="modal-backdrop" onClick={() => setShowCreate(false)}><section className="modal" onClick={e => e.stopPropagation()}><button className="modal-close" onClick={() => setShowCreate(false)}>×</button><div className="eyebrow">NEW ASSIGNMENT</div><h2>Create homework</h2><p>Assign a chess practice task to a student.</p><form onSubmit={createHomework}><label>Homework title<input required value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. Rook and pawn endgames" /></label><label>Instructions<textarea required value={description} onChange={e => setDescription(e.target.value)} placeholder="Describe what the student should practise" /></label><label>Student<select required value={studentId} onChange={e => setStudentId(e.target.value)}><option value="">Select a student</option>{students.map(s => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select></label><label>Due date<input type="date" value={due} onChange={e => setDue(e.target.value)} /></label><div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowCreate(false)}>Cancel</button><button type="submit" className="primary-button" disabled={busy}>{busy ? "Saving..." : "Assign homework"}</button></div></form></section></div>}
+  </main>;
 }
