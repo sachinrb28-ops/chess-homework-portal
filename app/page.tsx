@@ -2,7 +2,6 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
-import { Chess } from "chess.js";
 import PositionBoard from "../components/PositionBoard";
 
 type Profile = { id: string; full_name: string; role: "admin" | "coach" | "student" | "parent" };
@@ -13,7 +12,7 @@ type Homework = {
 };
 type Student = { id: string; full_name: string };
 
-export default function Home() {
+function isValidFen(fen: string) {\n  const parts = fen.trim().split(/\\s+/);\n  if (parts.length !== 6 || !["w", "b"].includes(parts[1]) || !/^(-|K?Q?k?q?)$/.test(parts[2]) || !/^(-|[a-h][36])$/.test(parts[3]) || !/^\\d+$/.test(parts[4]) || !/^[1-9]\\d*$/.test(parts[5])) return false;\n  const ranks = parts[0].split("/");\n  return ranks.length === 8 && ranks.every(rank => { let count = 0; for (const c of rank) { if (/^[1-8]$/.test(c)) count += Number(c); else if (/^[prnbqkPRNBQK]$/.test(c)) count++; else return false; } return count === 8; });\n}\n\nexport default function Home() {
   const [session, setSession] = useState<any>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
