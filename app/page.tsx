@@ -219,14 +219,14 @@ export default function Home() {
     <aside className="sidebar">
       <a className="brand" href="#"><span className="brand-mark">♞</span><span><strong>chess<span className="brand-accent">mate</span></strong><small>HOMEWORK PORTAL</small></span></a>
       <div className="workspace-label">WORKSPACE</div>
-      <nav className="nav-list"><button className="nav-item active">▦ &nbsp; Overview</button><button className="nav-item">♟ &nbsp; Assignments <span className="nav-count">{tasks.length}</span></button><button className="nav-item">♙ &nbsp; Students</button></nav>
+      <nav className="nav-list"><a className="nav-item active" href="#overview">▦ &nbsp; Overview</a><a className="nav-item" href="#homework">♟ &nbsp; Assignments <span className="nav-count">{tasks.length}</span></a>{profile.role === "admin" && <a className="nav-item" href="#roster">♙ &nbsp; Students</a>}</nav>
       <div className="sidebar-bottom"><div className="help-card"><div className="help-icon">✦</div><strong>Brilliance Chess Academy</strong><p>Learn · Practise · Improve</p></div>
         <div className="profile-row"><div className="profile-avatar">{(profile.full_name || "CH").slice(0,2).toUpperCase()}</div><div className="profile-copy"><strong>{profile.full_name || session.user.email}</strong><small>{profile.role.toUpperCase()}</small></div><button className="signout" onClick={() => supabase?.auth.signOut()}>Log out</button></div></div>
     </aside>
     <section className="main-panel">
-      <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <strong>Overview</strong></div><div className="topbar-actions"><span className="today-label">BRILLIANCE CHESS ACADEMY</span><div className="top-avatar">{(profile.full_name || "CH").slice(0,2).toUpperCase()}</div></div></header>
+      <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <strong>Overview</strong></div><div className="topbar-actions"><span className="today-label">BRILLIANCE CHESS ACADEMY</span><button className="signout top-signout" onClick={() => supabase?.auth.signOut()}>Log out</button><div className="top-avatar">{(profile.full_name || "CH").slice(0,2).toUpperCase()}</div></div></header>
       <div className="content-wrap">
-        <section className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-line" /> YOUR ACADEMY AT A GLANCE</div><h1>Hello, {profile.full_name.split(" ")[0] || "there"}!</h1><p className="subheading">{isManager ? "Create assignments and review your students' work." : "Here is your chess homework and feedback from your coach."}</p></div>
+        <section className="welcome-row" id="overview"><div><div className="eyebrow"><span className="eyebrow-line" /> YOUR ACADEMY AT A GLANCE</div><h1>Hello, {profile.full_name.split(" ")[0] || "there"}!</h1><p className="subheading">{isManager ? "Create assignments and review your students' work." : "Here is your chess homework and feedback from your coach."}</p></div>
           {isManager && <button className="primary-button" onClick={() => setShowCreate(true)}>＋ Create homework</button>}</section>
         <section className="stats-grid">
           <article className="stat-card"><div className="stat-top"><span className="stat-icon purple">♟</span></div><div className="stat-value">{counts.total}</div><div className="stat-label">Total assignments</div><div className="stat-foot">Assigned to your account or linked students</div></article>
@@ -234,7 +234,7 @@ export default function Home() {
           <article className="stat-card"><div className="stat-top"><span className="stat-icon blue">↥</span></div><div className="stat-value">{counts.submitted}</div><div className="stat-label">Submitted</div><div className="stat-foot">Ready for coach review</div></article>
           <article className="stat-card"><div className="stat-top"><span className="stat-icon green">✓</span></div><div className="stat-value">{counts.reviewed}</div><div className="stat-label">Reviewed submissions</div><div className="stat-foot">Feedback recorded</div></article>
         </section>
-        <section className="task-section"><div className="section-heading"><div><div className="eyebrow">KEEP THE MOMENTUM</div><h2>Homework overview</h2><p>Real assignments stored securely in your academy portal.</p></div></div>
+        <section className="task-section" id="homework"><div className="section-heading"><div><div className="eyebrow">KEEP THE MOMENTUM</div><h2>Homework overview</h2><p>Real assignments stored securely in your academy portal.</p></div></div>
           <div className="task-toolbar"><div className="filter-tabs">{["All","Pending","Submitted"].map(f => <button key={f} onClick={() => setFilter(f)} className={filter === f ? "filter-tab selected" : "filter-tab"}>{f}</button>)}</div><label className="search-box">⌕ <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search homework..." /></label></div>
           <div className="table-wrap"><table><thead><tr><th>ASSIGNMENT</th>{isManager || profile.role === "parent" ? <th>STUDENT</th> : null}<th>DUE DATE</th><th>STATUS</th><th>WORK / FEEDBACK</th></tr></thead><tbody>
             {visible.map(({task,studentId,studentName,submission}) => <tr key={task.id + studentId}><td><div className="assignment-cell"><span className="assignment-symbol">♞</span><span><strong>{task.title}</strong><small>{task.description || "Chess practice"}</small></span></div>{task.position_fen && <div className="assignment-board"><PositionBoard fen={task.position_fen} /></div>}</td>
@@ -251,7 +251,7 @@ export default function Home() {
           </tbody></table></div>
           <div className="table-footer"><span>Showing <strong>{visible.length}</strong> assignments</span><span className="demo-note">LIVE DATABASE · ROLE-BASED ACCESS</span></div>
         </section>
-        {profile.role === "admin" && <section className="task-section roster-section">
+        {profile.role === "admin" && <section className="task-section roster-section" id="roster">
           <div className="section-heading"><div><div className="eyebrow">ACADEMY MANAGEMENT</div><h2>Coach & student roster</h2><p>Manage registered accounts, roles and coach/parent relationships.</p></div><span className="status-pill reviewed">{roster.length} accounts</span></div>
           <div className="table-wrap"><table><thead><tr><th>NAME</th><th>ROLE</th><th>ASSIGNED COACH</th><th>LINKED PARENT</th></tr></thead><tbody>
             {roster.map(person => <tr key={person.id}>
