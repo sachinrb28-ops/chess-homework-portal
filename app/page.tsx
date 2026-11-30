@@ -5,12 +5,13 @@ import { supabase } from "../lib/supabase";
 import PositionBoard from "../components/PositionBoard";
 
 type Profile = { id: string; full_name: string; role: "admin" | "coach" | "student" | "parent"; coach_id?: string | null; parent_id?: string | null };
+type Student = { id: string; full_name: string; coach_id?: string | null; parent_id?: string | null };
+type Submission = { id: string; student_id: string; answer_text: string; feedback: string | null; score: number | null; submitted_at: string; reviewed_at: string | null };
 type Homework = {
   id: string; title: string; description: string; due_at: string | null; position_fen: string | null; created_at: string;
-  creator?: { full_name: string } | null; assignment_students?: { student_id: string }[];
-  submissions?: { id: string; student_id: string; answer_text: string; feedback: string | null; score: number | null; submitted_at: string; reviewed_at: string | null }[];
+  assignment_students?: { student_id: string; student?: Student | null }[];
+  submissions?: Submission[];
 };
-type Student = { id: string; full_name: string };
 
 function isValidFen(fen: string) {
   const parts = fen.trim().split(/\s+/);
@@ -63,12 +64,15 @@ export default function Home() {
       setRoster((people || []) as Profile[]);
     }
     const { data: a, error: assignmentsError } = await supabase.from("assignments")
-      .select("id,title,description,due_at,position_fen,created_at,assignment_students(student_id),submissions(id,student_id,answer_text,feedback,score,submitted_at,reviewed_at)")
+      .select("id,title,description,due_at,position_fen,created_at,assignment_students(student_id,student:profiles!assignment_students_student_id_fkey(id,full_name,coach_id,parent_id)),submissions(id,student_id,answer_text,feedback,score,submitted_at,reviewed_at)")
       .order("created_at", { ascending: false });
     if (assignmentsError) notify(assignmentsError.message);
     setTasks((a || []) as Homework[]);
     if (p.role === "coach" || p.role === "admin") {
-      const { data: roster } = await supabase.from("profiles").select("id,full_name").eq("role", "student").order("full_name");
+      let rosterQuery = supabase.from("profiles").select("id,full_name,coach_id,parent_id").eq("role", "student");
+      if (p.role === "coach") rosterQuery = rosterQuery.eq("coach_id", userId);
+      const { data: roster, error: rosterError } = await rosterQuery.order("full_name");
+      if (rosterError) notify(rosterError.message);
       setStudents((roster || []) as Student[]);
     }
   }, []);
@@ -88,14 +92,26 @@ export default function Home() {
   }, [loadData]);
 
   const isManager = profile?.role === "admin" || profile?.role === "coach";
+  const taskRows = useMemo(() => tasks.flatMap(task => (task.assignment_students || []).filter(link => {
+    const learner = link.student;
+    if (profile?.role === "student") return link.student_id === session?.user?.id;
+    if (profile?.role === "parent") return learner?.parent_id === session?.user?.id;
+    if (profile?.role === "coach") return learner?.coach_id === session?.user?.id;
+    return profile?.role === "admin";
+  }).map(link => ({
+    task,
+    studentId: link.student_id,
+    studentName: link.student?.full_name || "Student",
+    submission: (task.submissions || []).find(item => item.student_id === link.student_id)
+  }))), [tasks, profile, session]);
   const counts = useMemo(() => {
-    const submitted = tasks.filter(t => (t.submissions || []).length > 0).length;
-    return { total: tasks.length, submitted, pending: tasks.length - submitted };
-  }, [tasks]);
-  const visible = tasks.filter(t => {
-    const mine = (t.submissions || []).find(s => s.student_id === session?.user?.id);
-    const status = mine ? "Submitted" : "Pending";
-    return (filter === "All" || (isManager ? true : filter === status)) && (t.title + " " + t.description).toLowerCase().includes(query.toLowerCase());
+    const submitted = taskRows.filter(row => !!row.submission).length;
+    const reviewed = taskRows.filter(row => !!row.submission?.reviewed_at).length;
+    return { total: taskRows.length, submitted, pending: taskRows.length - submitted, reviewed };
+  }, [taskRows]);
+  const visible = taskRows.filter(row => {
+    const status = row.submission ? "Submitted" : "Pending";
+    return (filter === "All" || filter === status) && (row.task.title + " " + row.task.description + " " + row.studentName).toLowerCase().includes(query.toLowerCase());
   });
 
   async function updateRosterPerson(person: Profile, patch: Partial<Profile>) {
@@ -115,7 +131,7 @@ export default function Home() {
       : await supabase.auth.signInWithPassword({ email, password });
     setBusy(false);
     if (result.error) notify(result.error.message);
-    else if (authMode === "signup" && !result.data.session) notify("Account created. You can sign in now.");
+    else if (authMode === "signup" && !result.data.session) notify("Account created. Check your email for a confirmation link before signing in.");
     else notify(authMode === "signup" ? "Account created." : "Welcome back.");
   }
 
@@ -179,30 +195,33 @@ export default function Home() {
       <div className="workspace-label">WORKSPACE</div>
       <nav className="nav-list"><button className="nav-item active">▦ &nbsp; Overview</button><button className="nav-item">♟ &nbsp; Assignments <span className="nav-count">{tasks.length}</span></button><button className="nav-item">♙ &nbsp; Students</button></nav>
       <div className="sidebar-bottom"><div className="help-card"><div className="help-icon">✦</div><strong>Brilliance Chess Academy</strong><p>Learn · Practise · Improve</p></div>
-        <div className="profile-row"><div className="profile-avatar">{profile.full_name.slice(0,2).toUpperCase() || "CH"}</div><div className="profile-copy"><strong>{profile.full_name || session.user.email}</strong><small>{profile.role.toUpperCase()}</small></div><button className="signout" onClick={() => supabase?.auth.signOut()}>Log out</button></div></div>
+        <div className="profile-row"><div className="profile-avatar">{(profile.full_name || "CH").slice(0,2).toUpperCase()}</div><div className="profile-copy"><strong>{profile.full_name || session.user.email}</strong><small>{profile.role.toUpperCase()}</small></div><button className="signout" onClick={() => supabase?.auth.signOut()}>Log out</button></div></div>
     </aside>
     <section className="main-panel">
-      <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <strong>Overview</strong></div><div className="topbar-actions"><span className="today-label">BRILLIANCE CHESS ACADEMY</span><div className="top-avatar">{profile.full_name.slice(0,2).toUpperCase()}</div></div></header>
+      <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <strong>Overview</strong></div><div className="topbar-actions"><span className="today-label">BRILLIANCE CHESS ACADEMY</span><div className="top-avatar">{(profile.full_name || "CH").slice(0,2).toUpperCase()}</div></div></header>
       <div className="content-wrap">
         <section className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-line" /> YOUR ACADEMY AT A GLANCE</div><h1>Hello, {profile.full_name.split(" ")[0] || "there"}!</h1><p className="subheading">{isManager ? "Create assignments and review your students' work." : "Here is your chess homework and feedback from your coach."}</p></div>
           {isManager && <button className="primary-button" onClick={() => setShowCreate(true)}>＋ Create homework</button>}</section>
         <section className="stats-grid">
-          <article className="stat-card"><div className="stat-top"><span className="stat-icon purple">♟</span></div><div className="stat-value">{counts.total}</div><div className="stat-label">Total assignments</div><div className="stat-foot">Assigned to your account or students</div></article>
+          <article className="stat-card"><div className="stat-top"><span className="stat-icon purple">♟</span></div><div className="stat-value">{counts.total}</div><div className="stat-label">Total assignments</div><div className="stat-foot">Assigned to your account or linked students</div></article>
           <article className="stat-card"><div className="stat-top"><span className="stat-icon amber">◷</span></div><div className="stat-value">{counts.pending}</div><div className="stat-label">Awaiting submission</div><div className="stat-foot">Homework still in progress</div></article>
           <article className="stat-card"><div className="stat-top"><span className="stat-icon blue">↥</span></div><div className="stat-value">{counts.submitted}</div><div className="stat-label">Submitted</div><div className="stat-foot">Ready for coach review</div></article>
-          <article className="stat-card"><div className="stat-top"><span className="stat-icon green">✓</span></div><div className="stat-value">{tasks.reduce((n,t) => n + (t.submissions || []).filter(s => s.reviewed_at).length,0)}</div><div className="stat-label">Reviewed submissions</div><div className="stat-foot">Feedback recorded</div></article>
+          <article className="stat-card"><div className="stat-top"><span className="stat-icon green">✓</span></div><div className="stat-value">{counts.reviewed}</div><div className="stat-label">Reviewed submissions</div><div className="stat-foot">Feedback recorded</div></article>
         </section>
         <section className="task-section"><div className="section-heading"><div><div className="eyebrow">KEEP THE MOMENTUM</div><h2>Homework overview</h2><p>Real assignments stored securely in your academy portal.</p></div></div>
           <div className="task-toolbar"><div className="filter-tabs">{["All","Pending","Submitted"].map(f => <button key={f} onClick={() => setFilter(f)} className={filter === f ? "filter-tab selected" : "filter-tab"}>{f}</button>)}</div><label className="search-box">⌕ <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search homework..." /></label></div>
-          <div className="table-wrap"><table><thead><tr><th>ASSIGNMENT</th><th>DUE DATE</th><th>STATUS</th><th>WORK / FEEDBACK</th></tr></thead><tbody>
-            {visible.map(task => { const submission = (task.submissions || []).find(s => s.student_id === session.user.id); const submitted = !!submission; return <tr key={task.id}><td><div className="assignment-cell"><span className="assignment-symbol">♞</span><span><strong>{task.title}</strong><small>{task.description || "Chess practice"}</small></span></div>{task.position_fen && <div className="assignment-board"><PositionBoard fen={task.position_fen} /></div>}</td><td className="due-date">{task.due_at ? new Date(task.due_at).toLocaleDateString() : "No due date"}</td><td><span className={"status-pill " + (submission?.reviewed_at ? "reviewed" : submitted ? "submitted" : "pending")}><i />{submission?.reviewed_at ? "Reviewed" : submitted ? "Submitted" : "Pending"}</span></td>
-              <td>{!isManager && !submitted && <div className="inline-submit"><input value={answer[task.id] || ""} onChange={e => setAnswer(v => ({...v,[task.id]:e.target.value}))} placeholder="Your answer / notes" /><button onClick={() => submitHomework(task)}>Submit</button></div>}
+          <div className="table-wrap"><table><thead><tr><th>ASSIGNMENT</th>{isManager || profile.role === "parent" ? <th>STUDENT</th> : null}<th>DUE DATE</th><th>STATUS</th><th>WORK / FEEDBACK</th></tr></thead><tbody>
+            {visible.map(({task,studentId,studentName,submission}) => <tr key={task.id + studentId}><td><div className="assignment-cell"><span className="assignment-symbol">♞</span><span><strong>{task.title}</strong><small>{task.description || "Chess practice"}</small></span></div>{task.position_fen && <div className="assignment-board"><PositionBoard fen={task.position_fen} /></div>}</td>
+              {(isManager || profile.role === "parent") && <td>{studentName}</td>}
+              <td className="due-date">{task.due_at ? new Date(task.due_at).toLocaleDateString() : "No due date"}</td>
+              <td><span className={"status-pill " + (submission?.reviewed_at ? "reviewed" : submission ? "submitted" : "pending")}><i />{submission?.reviewed_at ? "Reviewed" : submission ? "Submitted" : "Pending"}</span></td>
+              <td>{profile.role === "student" && !submission && <div className="inline-submit"><input value={answer[task.id] || ""} onChange={e => setAnswer(v => ({...v,[task.id]:e.target.value}))} placeholder="Your answer / notes" /><button onClick={() => submitHomework(task)}>Submit</button></div>}
                 {submission && <div className="feedback-cell"><span>{submission.answer_text || "Submitted"}</span>{submission.feedback && <small>Coach: {submission.feedback} {submission.score !== null ? " · Score: "+submission.score+"/100" : ""}</small>}</div>}
                 {isManager && !submission && <span className="muted-cell">Awaiting student</span>}
                 {isManager && submission && !submission.reviewed_at && <div className="review-inline"><input value={feedback[submission.id] || ""} onChange={e => setFeedback(v => ({...v,[submission.id]:e.target.value}))} placeholder="Feedback" /><input className="score-input" type="number" min="0" max="100" value={scores[submission.id] || ""} onChange={e => setScores(v => ({...v,[submission.id]:e.target.value}))} placeholder="/100" /><button onClick={() => reviewSubmission(task,submission)}>Review</button></div>}
                 {isManager && submission?.reviewed_at && <span className="muted-cell">Reviewed · {submission.score ?? "No score"}/100</span>}
-              </td></tr>; })}
-            {visible.length === 0 && <tr><td colSpan={4} className="empty-state">No homework here yet. {isManager ? "Create an assignment to get started." : "Your coach will add assignments here."}</td></tr>}
+              </td></tr>)}
+            {visible.length === 0 && <tr><td colSpan={isManager || profile.role === "parent" ? 5 : 4} className="empty-state">No homework here yet. {isManager ? "Create an assignment to get started." : "Your coach will add assignments here."}</td></tr>}
           </tbody></table></div>
           <div className="table-footer"><span>Showing <strong>{visible.length}</strong> assignments</span><span className="demo-note">LIVE DATABASE · ROLE-BASED ACCESS</span></div>
         </section>
