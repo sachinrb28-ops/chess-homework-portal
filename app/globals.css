@@ -15,3 +15,5 @@
 .inline-submit input[type=file]{max-width:145px;padding:6px;font-size:8px;background:#fff;border:1px solid #eeeef3;border-radius:7px}.attachment-link{border:0;background:none;color:#6654d1;font-size:9px;font-weight:700;padding:0;text-align:left}.inline-submit{flex-wrap:wrap}.inline-submit input[type=file]{flex:1 1 130px}
 
 a.nav-item{text-decoration:none}.top-signout{margin-left:0;white-space:nowrap}.nav-item:focus-visible,.signout:focus-visible,.primary-button:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #8a7be4;outline-offset:2px}
+
+.modal select[multiple]{min-height:112px;padding:7px}.field-hint{font-size:9px;font-weight:400;color:#9294a4;line-height:1.45}
