@@ -40,7 +40,7 @@ export default function Home() {
     if (profileError) { notify("Could not load your profile. Please refresh or contact the academy admin."); return; }
     setProfile(p as Profile);
     const { data: a, error: assignmentsError } = await supabase.from("assignments")
-      .select("id,title,description,due_at,created_at,assignment_students(student_id),submissions(id,student_id,answer_text,feedback,score,submitted_at)")
+      .select("id,title,description,due_at,created_at,assignment_students(student_id),submissions(id,student_id,answer_text,feedback,score,submitted_at,reviewed_at)")
       .order("created_at", { ascending: false });
     if (assignmentsError) notify(assignmentsError.message);
     setTasks((a || []) as Homework[]);
@@ -70,8 +70,9 @@ export default function Home() {
     return { total: tasks.length, submitted, pending: tasks.length - submitted };
   }, [tasks]);
   const visible = tasks.filter(t => {
-    const status = (t.submissions || []).length ? "Submitted" : "Pending";
-    return (filter === "All" || filter === status) && (t.title + " " + t.description).toLowerCase().includes(query.toLowerCase());
+    const mine = (t.submissions || []).find(s => s.student_id === session?.user?.id);
+    const status = mine ? "Submitted" : "Pending";
+    return (filter === "All" || (isManager ? true : filter === status)) && (t.title + " " + t.description).toLowerCase().includes(query.toLowerCase());
   });
 
   async function authenticate(e: FormEvent) {
@@ -161,7 +162,7 @@ export default function Home() {
         <section className="task-section"><div className="section-heading"><div><div className="eyebrow">KEEP THE MOMENTUM</div><h2>Homework overview</h2><p>Real assignments stored securely in your academy portal.</p></div></div>
           <div className="task-toolbar"><div className="filter-tabs">{["All","Pending","Submitted"].map(f => <button key={f} onClick={() => setFilter(f)} className={filter === f ? "filter-tab selected" : "filter-tab"}>{f}</button>)}</div><label className="search-box">⌕ <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search homework..." /></label></div>
           <div className="table-wrap"><table><thead><tr><th>ASSIGNMENT</th><th>DUE DATE</th><th>STATUS</th><th>WORK / FEEDBACK</th></tr></thead><tbody>
-            {visible.map(task => { const submission = (task.submissions || []).find(s => s.student_id === session.user.id) || (task.submissions || [])[0]; const submitted = !!submission; return <tr key={task.id}><td><div className="assignment-cell"><span className="assignment-symbol">♞</span><span><strong>{task.title}</strong><small>{task.description || "Chess practice"}</small></span></div></td><td className="due-date">{task.due_at ? new Date(task.due_at).toLocaleDateString() : "No due date"}</td><td><span className={"status-pill " + (submission?.reviewed_at ? "reviewed" : submitted ? "submitted" : "pending")}><i />{submission?.reviewed_at ? "Reviewed" : submitted ? "Submitted" : "Pending"}</span></td>
+            {visible.map(task => { const submission = (task.submissions || []).find(s => s.student_id === session.user.id); const submitted = !!submission; return <tr key={task.id}><td><div className="assignment-cell"><span className="assignment-symbol">♞</span><span><strong>{task.title}</strong><small>{task.description || "Chess practice"}</small></span></div></td><td className="due-date">{task.due_at ? new Date(task.due_at).toLocaleDateString() : "No due date"}</td><td><span className={"status-pill " + (submission?.reviewed_at ? "reviewed" : submitted ? "submitted" : "pending")}><i />{submission?.reviewed_at ? "Reviewed" : submitted ? "Submitted" : "Pending"}</span></td>
               <td>{!isManager && !submitted && <div className="inline-submit"><input value={answer[task.id] || ""} onChange={e => setAnswer(v => ({...v,[task.id]:e.target.value}))} placeholder="Your answer / notes" /><button onClick={() => submitHomework(task)}>Submit</button></div>}
                 {submission && <div className="feedback-cell"><span>{submission.answer_text || "Submitted"}</span>{submission.feedback && <small>Coach: {submission.feedback} {submission.score !== null ? " · Score: "+submission.score+"/100" : ""}</small>}</div>}
                 {isManager && !submission && <span className="muted-cell">Awaiting student</span>}
