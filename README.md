@@ -1,6 +1,6 @@
 # Brilliance Chess Academy — Chessmate Homework Portal
 
-A role-based chess homework portal built with Next.js 14, React 18 and Supabase.
+A role-based chess homework portal built with Next.js 16, React 19 and Supabase.
 
 ## Live application
 https://chess-homework-portal.vercel.app
@@ -21,7 +21,7 @@ https://chess-homework-portal.vercel.app
 - Supabase Auth and Postgres
 - Row Level Security on application tables
 - Private Supabase Storage bucket: `homework-submissions`
-- Vercel Git deployments from the `main` branch
+- Vercel Git deployments from the `main` branch (Node.js 22)
 
 ## Local development
 1. Install dependencies: `npm install`
