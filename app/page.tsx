@@ -145,7 +145,7 @@ export default function Home() {
       <div className="workspace-label">WORKSPACE</div>
       <nav className="nav-list"><button className="nav-item active">▦ &nbsp; Overview</button><button className="nav-item">♟ &nbsp; Assignments <span className="nav-count">{tasks.length}</span></button><button className="nav-item">♙ &nbsp; Students</button></nav>
       <div className="sidebar-bottom"><div className="help-card"><div className="help-icon">✦</div><strong>Brilliance Chess Academy</strong><p>Learn · Practise · Improve</p></div>
-        <div className="profile-row"><div className="profile-avatar">{profile.full_name.slice(0,2).toUpperCase() || "CH"}</div><div className="profile-copy"><strong>{profile.full_name || session.user.email}</strong><small>{profile.role.toUpperCase()}</small></div><button className="signout" onClick={() => supabase.auth.signOut()}>Log out</button></div></div>
+        <div className="profile-row"><div className="profile-avatar">{profile.full_name.slice(0,2).toUpperCase() || "CH"}</div><div className="profile-copy"><strong>{profile.full_name || session.user.email}</strong><small>{profile.role.toUpperCase()}</small></div><button className="signout" onClick={() => supabase?.auth.signOut()}>Log out</button></div></div>
     </aside>
     <section className="main-panel">
       <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <strong>Overview</strong></div><div className="topbar-actions"><span className="today-label">BRILLIANCE CHESS ACADEMY</span><div className="top-avatar">{profile.full_name.slice(0,2).toUpperCase()}</div></div></header>
