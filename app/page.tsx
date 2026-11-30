@@ -45,7 +45,7 @@ export default function Home() {
   const [description, setDescription] = useState("");
   const [positionFen, setPositionFen] = useState("");
   const [due, setDue] = useState("");
-  const [studentId, setStudentId] = useState("");
+  const [studentIds, setStudentIds] = useState<string[]>([]);
   const [answer, setAnswer] = useState<Record<string, string>>({});
   const [files, setFiles] = useState<Record<string, File | null>>({});
   const [feedback, setFeedback] = useState<Record<string, string>>({});
@@ -137,15 +137,15 @@ export default function Home() {
   }
 
   async function createHomework(e: FormEvent) {
-    e.preventDefault(); if (!supabase || !session?.user || !studentId) return;
+    e.preventDefault(); if (!supabase || !session?.user || studentIds.length === 0) return;
     setBusy(true);
     const { data: item, error } = await supabase.from("assignments").insert({
       title, description, due_at: due ? new Date(due).toISOString() : null, position_fen: positionFen.trim() || null, created_by: session.user.id
     }).select("id").single();
     if (!error && item) {
-      const link = await supabase.from("assignment_students").insert({ assignment_id: item.id, student_id: studentId });
-      if (link.error) notify(link.error.message);
-      else { notify("Homework assigned."); setShowCreate(false); setTitle(""); setDescription(""); setDue(""); setStudentId(""); setPositionFen(""); await loadData(session.user.id); }
+      const link = await supabase.from("assignment_students").insert(studentIds.map(id => ({ assignment_id: item.id, student_id: id })));
+      if (link.error) { await supabase.from("assignments").delete().eq("id", item.id); notify(link.error.message); }
+      else { notify(`Homework assigned to ${studentIds.length} student${studentIds.length === 1 ? "" : "s"}.`); setShowCreate(false); setTitle(""); setDescription(""); setDue(""); setStudentIds([]); setPositionFen(""); await loadData(session.user.id); }
     } else notify(error?.message || "Could not create homework.");
     setBusy(false);
   }
@@ -268,6 +268,6 @@ export default function Home() {
       </div>
     </section>
     {notice && <div className="toast">✓ &nbsp;{notice}</div>}
-    {showCreate && <div className="modal-backdrop" onClick={() => setShowCreate(false)}><section className="modal" onClick={e => e.stopPropagation()}><button className="modal-close" onClick={() => setShowCreate(false)}>×</button><div className="eyebrow">NEW ASSIGNMENT</div><h2>Create homework</h2><p>Assign a chess practice task to a student.</p><form onSubmit={createHomework}><label>Homework title<input required value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. Rook and pawn endgames" /></label><label>Instructions<textarea required value={description} onChange={e => setDescription(e.target.value)} placeholder="Describe what the student should practise" /></label><label>Optional chess position (FEN)<textarea value={positionFen} onChange={e => setPositionFen(e.target.value)} placeholder="Paste a FEN position to include a chessboard with this homework" /></label>{positionFen.trim() && <div className="position-preview"><PositionBoard fen={positionFen.trim()} /></div>}<label>Student<select required value={studentId} onChange={e => setStudentId(e.target.value)}><option value="">Select a student</option>{students.map(s => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select></label><label>Due date<input type="date" value={due} onChange={e => setDue(e.target.value)} /></label><div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowCreate(false)}>Cancel</button><button type="submit" className="primary-button" disabled={busy}>{busy ? "Saving..." : "Assign homework"}</button></div></form></section></div>}
+    {showCreate && <div className="modal-backdrop" onClick={() => setShowCreate(false)}><section className="modal" onClick={e => e.stopPropagation()}><button className="modal-close" onClick={() => setShowCreate(false)}>×</button><div className="eyebrow">NEW ASSIGNMENT</div><h2>Create homework</h2><p>Assign a chess practice task to a student.</p><form onSubmit={createHomework}><label>Homework title<input required value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. Rook and pawn endgames" /></label><label>Instructions<textarea required value={description} onChange={e => setDescription(e.target.value)} placeholder="Describe what the student should practise" /></label><label>Optional chess position (FEN)<textarea value={positionFen} onChange={e => setPositionFen(e.target.value)} placeholder="Paste a FEN position to include a chessboard with this homework" /></label>{positionFen.trim() && <div className="position-preview"><PositionBoard fen={positionFen.trim()} /></div>}<label>Students<select required multiple size={Math.min(6, Math.max(3, students.length))} value={studentIds} onChange={e => setStudentIds(Array.from(e.target.selectedOptions, option => option.value))}>{students.map(s => <option key={s.id} value={s.id}>{s.full_name}</option>)}</select><small className="field-hint">Select one or more students. Use Ctrl (Windows) or tap to select multiple.</small></label><label>Due date<input type="date" value={due} onChange={e => setDue(e.target.value)} /></label><div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowCreate(false)}>Cancel</button><button type="submit" className="primary-button" disabled={busy}>{busy ? "Saving..." : "Assign homework"}</button></div></form></section></div>}
   </main>;
 }
