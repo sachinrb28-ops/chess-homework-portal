@@ -6,7 +6,7 @@ import PositionBoard from "../components/PositionBoard";
 
 type Profile = { id: string; full_name: string; role: "admin" | "coach" | "student" | "parent"; coach_id?: string | null; parent_id?: string | null };
 type Student = { id: string; full_name: string; coach_id?: string | null; parent_id?: string | null };
-type Submission = { id: string; student_id: string; answer_text: string; feedback: string | null; score: number | null; submitted_at: string; reviewed_at: string | null };
+type Submission = { id: string; student_id: string; answer_text: string; attachment_url?: string | null; feedback: string | null; score: number | null; submitted_at: string; reviewed_at: string | null };
 type Homework = {
   id: string; title: string; description: string; due_at: string | null; position_fen: string | null; created_at: string;
   assignment_students?: { student_id: string; student?: Student | null }[];
@@ -47,6 +47,7 @@ export default function Home() {
   const [due, setDue] = useState("");
   const [studentId, setStudentId] = useState("");
   const [answer, setAnswer] = useState<Record<string, string>>({});
+  const [files, setFiles] = useState<Record<string, File | null>>({});
   const [feedback, setFeedback] = useState<Record<string, string>>({});
   const [scores, setScores] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState("");
@@ -64,7 +65,7 @@ export default function Home() {
       setRoster((people || []) as Profile[]);
     }
     const { data: a, error: assignmentsError } = await supabase.from("assignments")
-      .select("id,title,description,due_at,position_fen,created_at,assignment_students(student_id,student:profiles!assignment_students_student_id_fkey(id,full_name,coach_id,parent_id)),submissions(id,student_id,answer_text,feedback,score,submitted_at,reviewed_at)")
+      .select("id,title,description,due_at,position_fen,created_at,assignment_students(student_id,student:profiles!assignment_students_student_id_fkey(id,full_name,coach_id,parent_id)),submissions(id,student_id,answer_text,attachment_url,feedback,score,submitted_at,reviewed_at)")
       .order("created_at", { ascending: false });
     if (assignmentsError) notify(assignmentsError.message);
     setTasks((a || []) as Homework[]);
@@ -151,11 +152,36 @@ export default function Home() {
 
   async function submitHomework(task: Homework) {
     if (!supabase || !session?.user) return;
+    const selectedFile = files[task.id];
+    if (!(answer[task.id] || "").trim() && !selectedFile) { notify("Add an answer or attach a file before submitting."); return; }
+    setBusy(true);
+    let attachmentPath: string | null = null;
+    if (selectedFile) {
+      const safeName = selectedFile.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-100);
+      attachmentPath = `${session.user.id}/${task.id}/${Date.now()}-${safeName}`;
+      const { error: uploadError } = await supabase.storage.from("homework-submissions").upload(attachmentPath, selectedFile, { contentType: selectedFile.type, upsert: false });
+      if (uploadError) { notify(uploadError.message); setBusy(false); return; }
+    }
     const { error } = await supabase.from("submissions").upsert({
-      assignment_id: task.id, student_id: session.user.id, answer_text: answer[task.id] || ""
+      assignment_id: task.id, student_id: session.user.id, answer_text: answer[task.id] || "", attachment_url: attachmentPath
     }, { onConflict: "assignment_id,student_id" });
-    if (error) notify(error.message);
-    else { notify("Your homework has been submitted."); await loadData(session.user.id); }
+    if (error) {
+      if (attachmentPath) await supabase.storage.from("homework-submissions").remove([attachmentPath]);
+      notify(error.message);
+    } else {
+      notify("Your homework has been submitted.");
+      setFiles(v => ({...v,[task.id]:null}));
+      setAnswer(v => ({...v,[task.id]:""}));
+      await loadData(session.user.id);
+    }
+    setBusy(false);
+  }
+
+  async function openAttachment(path: string) {
+    if (!supabase) return;
+    const { data, error } = await supabase.storage.from("homework-submissions").createSignedUrl(path, 60 * 5);
+    if (error || !data?.signedUrl) { notify(error?.message || "Could not open attachment."); return; }
+    window.open(data.signedUrl, "_blank", "noopener,noreferrer");
   }
 
   async function reviewSubmission(task: Homework, submission: NonNullable<Homework["submissions"]>[number]) {
@@ -215,8 +241,8 @@ export default function Home() {
               {(isManager || profile.role === "parent") && <td>{studentName}</td>}
               <td className="due-date">{task.due_at ? new Date(task.due_at).toLocaleDateString() : "No due date"}</td>
               <td><span className={"status-pill " + (submission?.reviewed_at ? "reviewed" : submission ? "submitted" : "pending")}><i />{submission?.reviewed_at ? "Reviewed" : submission ? "Submitted" : "Pending"}</span></td>
-              <td>{profile.role === "student" && !submission && <div className="inline-submit"><input value={answer[task.id] || ""} onChange={e => setAnswer(v => ({...v,[task.id]:e.target.value}))} placeholder="Your answer / notes" /><button onClick={() => submitHomework(task)}>Submit</button></div>}
-                {submission && <div className="feedback-cell"><span>{submission.answer_text || "Submitted"}</span>{submission.feedback && <small>Coach: {submission.feedback} {submission.score !== null ? " · Score: "+submission.score+"/100" : ""}</small>}</div>}
+              <td>{profile.role === "student" && !submission && <div className="inline-submit"><input value={answer[task.id] || ""} onChange={e => setAnswer(v => ({...v,[task.id]:e.target.value}))} placeholder="Your answer / notes" /><input aria-label="Attach homework file" type="file" accept=".pdf,image/jpeg,image/png,image/webp" onChange={e => { const selected = e.target.files?.[0] || null; if (selected && selected.size > 10 * 1024 * 1024) { notify("File must be 10 MB or smaller."); e.target.value = ""; return; } setFiles(v => ({...v,[task.id]:selected})); }} /><button disabled={busy} onClick={() => submitHomework(task)}>Submit</button></div>}
+                {submission && <div className="feedback-cell"><span>{submission.answer_text || "Submitted"}</span>{submission.attachment_url && <button className="attachment-link" onClick={() => openAttachment(submission.attachment_url!)}>View attachment ↗</button>}{submission.feedback && <small>Coach: {submission.feedback} {submission.score !== null ? " · Score: "+submission.score+"/100" : ""}</small>}</div>}
                 {isManager && !submission && <span className="muted-cell">Awaiting student</span>}
                 {isManager && submission && !submission.reviewed_at && <div className="review-inline"><input value={feedback[submission.id] || ""} onChange={e => setFeedback(v => ({...v,[submission.id]:e.target.value}))} placeholder="Feedback" /><input className="score-input" type="number" min="0" max="100" value={scores[submission.id] || ""} onChange={e => setScores(v => ({...v,[submission.id]:e.target.value}))} placeholder="/100" /><button onClick={() => reviewSubmission(task,submission)}>Review</button></div>}
                 {isManager && submission?.reviewed_at && <span className="muted-cell">Reviewed · {submission.score ?? "No score"}/100</span>}
